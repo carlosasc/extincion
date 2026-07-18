@@ -4,11 +4,11 @@ import { EXTINCION } from '../config.js'
  * Extend the basic ActorSheet with some very simple modifications
  * @extends {ActorSheet}
  */
-export class extincionActorSheet extends ActorSheet {
+export class extincionActorSheet extends foundry.appv1.sheets.ActorSheet {
 
   /** @override */
   static get defaultOptions() {
-    return mergeObject(super.defaultOptions, {
+    return foundry.utils.mergeObject(super.defaultOptions, {
       classes: ["extincion", "sheet", "actor", "human"],
       template: "systems/extincion/templates/actor/actor-sheet.html",
       width: 600,
@@ -28,7 +28,7 @@ export class extincionActorSheet extends ActorSheet {
     }
     data.system["totalAP"] = this._totalAP;
     data.system["totalWeight"] = this._totalWeight;
-    data.system["enrichedBiography"] = await TextEditor.enrichHTML(data.system.biography, {async: true});
+    data.system["enrichedBiography"] = await foundry.applications.ux.TextEditor.implementation.enrichHTML(data.system.biography);
     return data;
   }
 
@@ -43,7 +43,7 @@ export class extincionActorSheet extends ActorSheet {
     html.find('.item-equip').click(ev => {
       const li = ev.currentTarget.dataset["itemId"];
       const item = this.actor.items.get(li);
-      item.update({ 'data.equipped': !item.data.system.equipped });
+      item.update({ 'system.equipped': !item.system.equipped });
     });
 
     // Add Inventory Item
@@ -88,7 +88,7 @@ export class extincionActorSheet extends ActorSheet {
     // Get the type of item to create.
     const type = header.dataset.type;
     // Grab any data associated with this control.
-    const data = duplicate(header.dataset);
+    const data = foundry.utils.duplicate(header.dataset);
     // Initialize a default name.
     const name = `New ${type.capitalize()}`;
     // Prepare the item object.
@@ -147,9 +147,8 @@ export class extincionActorSheet extends ActorSheet {
 
       let msg = {
         user: game.userId,
-        type: CONST.CHAT_MESSAGE_TYPES.OTHER,
-        actor: this.actor,
-        content: `${item.data.system.properties} `, // Espacio es un truco por si no tienen properties que salga igual el mensaje.
+        speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+        content: `${item.system.properties} `, // Espacio es un truco por si no tienen properties que salga igual el mensaje.
         flavor: `<div class="align-center item-flavor"><img width=32px src=${item.img}><span class="text">${item.name}</span></div>`
       };
       ChatMessage.create(msg);
@@ -175,7 +174,7 @@ export class extincionActorSheet extends ActorSheet {
       let roll
       let prepflavor
       let flavor
-      roll = await new Roll(dataset.roll, this.actor.system).evaluate({ async: true });
+      roll = await new Roll(dataset.roll, this.actor.system).evaluate();
 
       // Preparamos el flavor del mensaje
 
@@ -207,14 +206,13 @@ export class extincionActorSheet extends ActorSheet {
 
       let msg = {
         user: game.userId,
-        type: CONST.CHAT_MESSAGE_TYPES.ROLL,
-        roll: roll,
-        rollMode: game.settings.get("core", "rollMode"),
-        speaker: {actor: this.actor},
-        flags: {rolldata: cnt[0], actor: cnt[1]},
+        rolls: [roll],
+        speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+        flags: {extincion: {rolldata: cnt[0], actor: cnt[1]}},
         flavor: flavor
       };
-      ChatMessage.create(msg);
+      // rollMode must be applied via the create options, not as a data field.
+      ChatMessage.create(msg, { messageMode: game.settings.get("core", "messageMode") });
     }
   }
   _totalWeight() {
