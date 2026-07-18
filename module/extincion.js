@@ -9,7 +9,7 @@ async function preloadHandlebarsTemplates() {
     'systems/extincion/templates/actor/sub-talents.hbs',
     'systems/extincion/templates/actor/sub-items.hbs'
   ];
-  return loadTemplates(templatePaths);
+  return foundry.applications.handlebars.loadTemplates(templatePaths);
 };
 
 Hooks.once('init', async function() {
@@ -28,15 +28,17 @@ Hooks.once('init', async function() {
     decimals: 2
   };
 
-  // Define custom Entity classes
-  CONFIG.Actor.entityClass = extincionActor;
-  CONFIG.Item.entityClass = extincionItem;
+  // Define custom Document classes
+  CONFIG.Actor.documentClass = extincionActor;
+  CONFIG.Item.documentClass = extincionItem;
 
   // Register sheet application classes
-  Actors.unregisterSheet("core", ActorSheet);
-  Actors.registerSheet("extincion", extincionActorSheet, { makeDefault: true });
-  Items.unregisterSheet("core", ItemSheet);
-  Items.registerSheet("extincion", extincionItemSheet, { makeDefault: true });
+  const { collections } = foundry.documents;
+  const { sheets } = foundry.appv1;
+  collections.Actors.unregisterSheet("core", sheets.ActorSheet);
+  collections.Actors.registerSheet("extincion", extincionActorSheet, { makeDefault: true });
+  collections.Items.unregisterSheet("core", sheets.ItemSheet);
+  collections.Items.registerSheet("extincion", extincionItemSheet, { makeDefault: true });
 
   // If you need to add Handlebars helpers, here are a few useful examples:
   Handlebars.registerHelper('concat', function() {
@@ -53,48 +55,57 @@ Hooks.once('init', async function() {
     return str.toLowerCase();
   });
 
+  // The "select" block helper was removed from Foundry core in V13/V14;
+  // restore it since our templates rely on it to mark the chosen <option>.
+  Handlebars.registerHelper('select', function(selected, options) {
+    const escapedValue = Handlebars.escapeExpression(selected);
+    const html = options.fn(this);
+    return html.replace(new RegExp(` value="${escapedValue}"`), '$& selected');
+  });
+
   preloadHandlebarsTemplates();
 });
 
 /**
  * Highlight critical success or failure on d20 rolls
  */
-Hooks.on("renderChatMessage", (message, html, data) => {
+Hooks.on("renderChatMessageHTML", (message, html, data) => {
 
-  let tmp = message.flags.rolldata;
-  message.content = message.flags.rolldata;
+  // Only rolls created by our own sheets carry this flag; leave every other
+  // message's real content (core /roll, initiative, other modules) untouched.
+  const rolldata = message.flags.extincion?.rolldata;
+  if (rolldata === undefined) return;
+  message.content = rolldata;
   message.actor = game.actors.get(message.speaker.actor);
 
-  if (message.content == undefined) message.content = tmp
+  if (!message.isRoll) return;
 
-  // html.find(".message-sender").text(message.actor.name);
-
-  if (!message.isRoll | message.content == "undefined") return;
+  const diceFormula = html.querySelector(".dice-formula");
+  const diceTotal = html.querySelector(".dice-total");
 
   // si es una tirada de daño.
   if (message.content == "damagemin" || message.content == "damageval") {
-    html.find(".dice-formula").addClass("dice-tooltip");
-    html.find(".dice-formula").text(strFormula);
-    html.find(".dice-total").text(`${game.i18n.localize("EXTINCION.DamagePoints")}: ${message.rolls[0].total}`);
+    diceFormula.classList.add("dice-tooltip");
+    diceFormula.textContent = strFormula;
+    diceTotal.textContent = `${game.i18n.localize("EXTINCION.DamagePoints")}: ${message.rolls[0].total}`;
     return
   }
 
   // si es una tirada de adrenalina
   if (message.content == "adrenaline" || message.content.includes("usedice")) {
     if (message.rolls[0].total <= 2) {
-      html.find(".dice-total").addClass("failure");
+      diceTotal.classList.add("failure");
       if (message.content.includes("adrenaline")) str = game.i18n.localize("EXTINCION.AdrenalineFailure");
       if (message.content.includes("usedice")) str = game.i18n.localize("EXTINCION.UseDiceFailure");
-      // html.append("Pierdes Adrenalina!");
     } else if (message.rolls[0].total > 2) {
-      html.find(".dice-total").addClass("success");
+      diceTotal.classList.add("success");
       if (message.content.includes("adrenaline")) str = game.i18n.localize("EXTINCION.AdrenalineSuccess");
       if (message.content.includes("usedice")) str = game.i18n.localize("EXTINCION.UseDiceSuccess");
     }
-    html.find(".dice-formula").addClass("dice-tooltip");
-    html.find(".dice-formula").text(strFormula);
-    html.find(".dice-total").text(str.toString());
-    html.find(".dice-total").html(`<li class="extincion-rolls ${message.rolls[0]._formula}">${message.rolls[0].total}</li> ${str.toString()}`); //<--------- TODO?
+    diceFormula.classList.add("dice-tooltip");
+    diceFormula.textContent = strFormula;
+    diceTotal.textContent = str.toString();
+    diceTotal.innerHTML = `<li class="extincion-rolls ${message.rolls[0].formula}">${message.rolls[0].total}</li> ${str.toString()}`; //<--------- TODO?
     return
   }
 
@@ -104,28 +115,26 @@ Hooks.on("renderChatMessage", (message, html, data) => {
   // Si es una tirada de habilidades
   var val = message.actor.system.abilities[message.content].value;
   var val_oper = val - message.rolls[0].total;
-  var str = `${html.find(".dice-formula").text()} - ${val}(${message.content})`;
+  var str = `${diceFormula.textContent} - ${val}(${message.content})`;
   var strFormula = `${message.rolls[0].total} | ${val}(${message.content})`;
 
   // Si es una tirada de habilidades
   if (message.rolls[0].total == 1) {
-    html.find(".dice-total").addClass("success");
+    diceTotal.classList.add("success");
     str = game.i18n.localize("EXTINCION.crit");
   } else if (message.rolls[0].total == 20) {
-    html.find(".dice-total").addClass("failure");
+    diceTotal.classList.add("failure");
     str = game.i18n.localize("EXTINCION.flaw");
   } else if (val_oper > 0) {
-    html.find(".dice-total").addClass("success");
+    diceTotal.classList.add("success");
     str = game.i18n.localize("EXTINCION.success");
   } else if (val_oper <= 0) {
-    html.find(".dice-total").addClass("failure");
+    diceTotal.classList.add("failure");
     str = game.i18n.localize("EXTINCION.failure");
   }
   delete data.message.content;
 
-  html.find(".dice-formula").addClass("dice-tooltip");
-  html.find(".dice-formula").text(strFormula);
-  html.find(".dice-total").html(`<li class="extincion-rolls d${message.rolls[0].dice[0].faces}">${message.rolls[0].total}</li> ${str.toString()}`);
-
-  // html.append("<div class=\"success\">Probando tirada</div>");
+  diceFormula.classList.add("dice-tooltip");
+  diceFormula.textContent = strFormula;
+  diceTotal.innerHTML = `<li class="extincion-rolls d${message.rolls[0].dice[0].faces}">${message.rolls[0].total}</li> ${str.toString()}`;
 });

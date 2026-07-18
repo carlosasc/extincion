@@ -10,25 +10,16 @@ export class extincionActor extends Actor {
   prepareData() {
     super.prepareData();
 
-    const actorData = this.system;
-    const data = actorData.system;
-    const flags = actorData.flags;
-
-    // Make separate methods for each Actor type (character, npc, etc.) to keep
-    // things organized.
-    if (actorData.type === 'character') this._prepareCharacterData(actorData);
+    // Both actor types (human, android) share the base template's abilities.
+    this._prepareCharacterData(this.system);
   }
 
   /**
    * Prepare Character type specific data
    */
-  _prepareCharacterData(actorData) {
-    const data = actorData.system;
-
-    // Make modifications to data here. For example:
-
+  _prepareCharacterData(data) {
     // Loop through ability scores, and add their modifiers to our sheet output.
-    for (let [key, ability] of Object.entries(system.abilities)) {
+    for (let [key, ability] of Object.entries(data.abilities)) {
       // Calculate the modifier using d20 rules.
       ability.mod = Math.floor((ability.value - 10) / 2);
     }

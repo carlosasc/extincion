@@ -2,11 +2,11 @@
  * Extend the basic ItemSheet with some very simple modifications
  * @extends {ItemSheet}
  */
-export class extincionItemSheet extends ItemSheet {
+export class extincionItemSheet extends foundry.appv1.sheets.ItemSheet {
 
   /** @override */
   static get defaultOptions() {
-    return mergeObject(super.defaultOptions, {
+    return foundry.utils.mergeObject(super.defaultOptions, {
       classes: ["extincion", "sheet", "item"],
       width: 520,
       height: 480,
@@ -57,25 +57,23 @@ export class extincionItemSheet extends ItemSheet {
     html.find('.rollable').click(this._onRoll.bind(this));
   }
 
-  _onRoll(event) {
+  async _onRoll(event) {
     event.preventDefault();
     const element = event.currentTarget;
     const dataset = element.dataset;
 
     if (dataset.roll) {
-      let roll = new Roll(dataset.roll, this.item.data.data).roll();
+      let roll = await new Roll(dataset.roll, this.item.system).evaluate();
       let cnt = dataset.label;
-      let prepflavor = `${"EXTINCION.userolling"}${this.item.name}`;
       let msg = {
         user: game.userId,
-        type: CHAT_MESSAGE_TYPES.ROLL,
-        roll: roll,
-        rollMode: game.settings.get("core", "rollMode"),
-        actor: game.actors.get(this.actor),
+        rolls: [roll],
+        speaker: ChatMessage.getSpeaker({ actor: this.item.actor }),
         content: cnt,
         flavor: `${game.i18n.localize("EXTINCION.userolling")} ${this.item.name}`
       };
-      ChatMessage.create(msg);
+      // rollMode must be applied via the create options, not as a data field.
+      ChatMessage.create(msg, { messageMode: game.settings.get("core", "messageMode") });
     }
   }
 }
